@@ -1,0 +1,48 @@
+# Запуск на домашнем компьютере: docker compose up -d
+# С доступом из интернета через Cloudflare Tunnel: docker compose --profile tunnel up -d
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: stalzone
+      POSTGRES_USER: ${DB_USER:-stalzone}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Задайте DB_PASSWORD в .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-stalzone} -d stalzone"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # Порт базы наружу не открыт: к ней обращается только сервер внутри сети Docker.
+
+  server:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/stalzone
+    volumes:
+      - server-data:/data
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    depends_on:
+      - server
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+
+volumes:
+  db-data:
+  server-data:
