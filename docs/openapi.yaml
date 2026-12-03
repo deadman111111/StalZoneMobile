@@ -1,0 +1,1172 @@
+openapi: 3.0.3
+info:
+  title: StalZone Companion Server API
+  version: 1.0.0
+  description: |
+    Домашний сервер мобильного приложения StalZone Companion.
+
+    **Схема работы.** Игровые данные (игроки, карточки кланов, аукцион, выбросы) приложение
+    запрашивает у официального API EXBO напрямую (eapi.stalzone.com). Этот сервер отдаёт всё,
+    чего в API EXBO нет, но что нужно приложению:
+    - токен для запросов к API EXBO (секрет приложения хранится только на сервере, в APK его нет);
+    - поиск кланов по части названия;
+    - справочник предметов, собранный из открытой базы EXBO;
+    - 3D-модели оружия, которые ведёт администратор (CRUD);
+    - журнал ошибок для администратора.
+
+    **Версионирование.** Номер мажорной версии входит в путь (`/api/v1`). Несовместимые изменения
+    выходят под `/api/v2`, а `/api/v1` работает ещё не меньше одного семестра. Новые поля
+    добавляются без смены версии; клиент игнорирует незнакомые поля.
+
+    **Авторизация.** Два вида токенов в заголовке `Authorization: Bearer <token>`:
+    - токен устройства (роль `device`) выдаёт `POST /auth/device`, срок 30 дней; нужен для всех
+      запросов приложения, по нему считается лимит запросов;
+    - токен администратора (роль `admin`) задаётся в переменной окружения `ADMIN_TOKEN`; нужен для
+      изменения каталога 3D-моделей и просмотра журнала ошибок.
+
+    **Лимит запросов.** 60 запросов в минуту на токен устройства и 300 в минуту на IP;
+    `GET /auth/exbo-token` – не чаще 10 раз в час на устройство. При превышении – 429 с заголовком `Retry-After`.
+
+    **Пагинация.** Списки принимают `page` (с 0) и `size` (1–100, по умолчанию 20) и возвращают
+    `items`, `page`, `size`, `total`.
+
+    **Ошибки.** Любая ошибка возвращается в формате `Error`: код, понятный текст на русском,
+    HTTP-статус, идентификатор запроса. Список кодов – в схеме `ErrorCode` и в docs/08-backend.docx.
+  contact:
+    name: StalZone Companion
+  license:
+    name: Учебный проект, неофициальное приложение, не связано с EXBO
+servers:
+- url: https://{host}/api/v1
+  description: Домашний сервер, доступный из интернета через Cloudflare Tunnel (HTTPS)
+  variables:
+    host:
+      default: stalzone.example.com
+      description: Адрес задаётся при деплое (практика 10)
+- url: http://localhost:8080/api/v1
+  description: Локальный запуск
+tags:
+- name: system
+  description: Состояние сервера
+- name: auth
+  description: Токен устройства и выдача токена API EXBO
+- name: clans
+  description: Поиск кланов по названию (в API EXBO его нет)
+- name: catalog
+  description: Справочник предметов
+- name: models
+  description: 3D-модели оружия (чтение – всем, изменение – администратору)
+- name: admin
+  description: Служебные запросы администратора
+security:
+- deviceToken: []
+paths:
+  /health:
+    get:
+      tags:
+      - system
+      summary: Проверка, что сервер работает
+      description: Используется сервисом мониторинга (UptimeRobot) и при деплое. Токен не нужен.
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: Сервер работает
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: UP
+                version: 1.0.0
+                upstream: UP
+                catalogVersion: '2026-11-10'
+                time: '2026-11-11T10:00:00Z'
+  /auth/device:
+    post:
+      tags:
+      - auth
+      summary: Получить токен устройства
+      description: |
+        Приложение вызывает запрос при первом запуске и когда токен истёк.
+        Вход по логину не нужен: токен анонимный и привязан к случайному
+        идентификатору установки.
+      operationId: registerDevice
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceRegistration'
+            example:
+              installId: 3f1c9a2e-7b4d-4e8a-9c21-5d6f7a8b9c0d
+              appVersion: 0.9.0
+              platform: android
+      responses:
+        '201':
+          description: Токен выдан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceToken'
+              example:
+                token: dvc_8Jk2LmQ9xT4vRz7Nw1Pb5Hs3
+                expiresAt: '2026-12-11T10:00:00Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /auth/exbo-token:
+    get:
+      tags:
+      - auth
+      summary: Получить токен для запросов к API EXBO
+      description: Приложение запрашивает игроков, кланы, аукцион и выбросы у API EXBO напрямую. Для этого нужен токен приложения
+        EXBO. Сервер получает его сам по client_id и client_secret (OAuth 2.0, client credentials, https://exbo.net/oauth/token),
+        хранит у себя и выдаёт только устройствам с действующим токеном устройства. Секрет EXBO никогда не покидает сервер,
+        в APK токена нет. Приложение хранит полученный токен и запрашивает новый, когда до конца срока осталось меньше 7 дней
+        или EXBO ответил 401.
+      operationId: getExboToken
+      responses:
+        '200':
+          description: Токен EXBO и адрес API
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExboToken'
+              example:
+                accessToken: eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiIxIn0.c2lnbmF0dXJl
+                tokenType: Bearer
+                expiresAt: '2027-11-01T00:00:00Z'
+                apiUrl: https://eapi.stalzone.com
+                demo: false
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/UpstreamUnavailable'
+  /regions/{region}/clans:
+    get:
+      tags:
+      - clans
+      summary: Поиск кланов по части названия
+      description: В официальном API нет поиска клана по названию, поэтому сервер раз в час загружает список всех кланов региона
+        (GET /{region}/clans у EXBO, по страницам) и ищет в нём сам. Большие и маленькие буквы не различаются, поиск идёт
+        по названию и тегу. Карточку найденного клана приложение запрашивает у EXBO напрямую по id (GET /{region}/clan/{id}/info).
+      operationId: searchClans
+      parameters:
+      - $ref: '#/components/parameters/Region'
+      - name: query
+        in: query
+        required: true
+        description: Часть названия или тега, от 2 до 32 символов
+        schema:
+          type: string
+          minLength: 2
+          maxLength: 32
+        example: своб
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Найденные кланы (пустой список – не ошибка)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClanPageResponse'
+              example:
+                data:
+                  items:
+                  - id: 647d6c53-b3d7-4d30-8d08-de874eb1d845
+                    name: Свобода Зоны
+                    tag: SVZ
+                    level: 7
+                    memberCount: 48
+                    alliance: freedom
+                  page: 0
+                  size: 20
+                  total: 1
+                meta:
+                  fetchedAt: '2026-11-11T09:00:00Z'
+                  fromCache: true
+                  maxAgeSeconds: 3600
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/UpstreamUnavailable'
+  /catalog/version:
+    get:
+      tags:
+      - catalog
+      summary: Текущая версия справочника предметов
+      description: Приложение сравнивает версию со своей и скачивает справочник, только если вышла новая.
+      operationId: getCatalogVersion
+      responses:
+        '200':
+          description: Версия справочника
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogVersion'
+              example:
+                version: '2026-11-10'
+                itemCount: 2148
+                sizeBytes: 1830400
+                updatedAt: '2026-11-10T03:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /catalog:
+    get:
+      tags:
+      - catalog
+      summary: Справочник предметов целиком
+      description: |
+        Сервер раз в сутки берёт базу из github.com/EXBO-Studio/stalcraft-database
+        и собирает из неё один файл. Ответ сжимается gzip. Если версия не
+        изменилась (заголовок `If-None-Match` совпадает с `ETag`), сервер
+        отвечает 304 без тела.
+      operationId: getCatalog
+      parameters:
+      - name: If-None-Match
+        in: header
+        required: false
+        description: ETag версии справочника, которая уже есть в приложении
+        schema:
+          type: string
+        example: '"2026-11-10"'
+      responses:
+        '200':
+          description: Справочник
+          headers:
+            ETag:
+              description: Версия справочника в кавычках
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Catalog'
+              example:
+                version: '2026-11-10'
+                items:
+                - id: y3nmw
+                  name: АК-103
+                  category: weapon/assault_rifle
+                  rank: VETERAN
+                  iconUrl: /api/v1/catalog/icons/y3nmw.png
+                  slots: 4
+                  hasModel: true
+                  stats:
+                  - key: damage
+                    name: Урон
+                    value: 46.5
+                    unit: ''
+                  - key: rate_of_fire
+                    name: Скорострельность
+                    value: 600
+                    unit: выстр/мин
+        '304':
+          description: Справочник не изменился
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /catalog/icons/{itemId}.png:
+    get:
+      tags:
+      - catalog
+      summary: Картинка предмета
+      operationId: getItemIcon
+      security: []
+      parameters:
+      - $ref: '#/components/parameters/ItemId'
+      responses:
+        '200':
+          description: Картинка PNG
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/ItemNotFound'
+  /models:
+    get:
+      tags:
+      - models
+      summary: Список 3D-моделей оружия
+      operationId: listModels
+      parameters:
+      - name: itemId
+        in: query
+        required: false
+        description: Показать модель только для этого предмета
+        schema:
+          type: string
+          pattern: ^[a-z0-9]{3,10}$
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Модели
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelPage'
+              example:
+                items:
+                - id: 12
+                  itemId: y3nmw
+                  title: АК-103
+                  fileUrl: /api/v1/models/12/file
+                  sizeBytes: 3481200
+                  sha256: 9f2c4b7e0a1d3f5e6b8c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c
+                  author: SketchfabUser
+                  license: CC-BY-4.0
+                  sourceUrl: https://sketchfab.com/3d-models/ak-103-example
+                  updatedAt: '2026-11-05T12:00:00Z'
+                page: 0
+                size: 20
+                total: 1
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    post:
+      tags:
+      - models
+      summary: Добавить 3D-модель (администратор)
+      description: Загружает GLB-файл и сведения о лицензии. Для одного предмета – одна модель.
+      operationId: createModel
+      security:
+      - adminToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ModelUpload'
+      responses:
+        '201':
+          description: Модель добавлена
+          headers:
+            Location:
+              description: Адрес новой модели
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ItemNotFound'
+        '409':
+          description: Для этого предмета модель уже есть
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: MODEL_ALREADY_EXISTS
+                message: Для предмета y3nmw модель уже загружена
+                status: 409
+                requestId: req_5Tg6Yh
+                timestamp: '2026-11-11T10:00:00Z'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+  /models/{modelId}:
+    parameters:
+    - $ref: '#/components/parameters/ModelId'
+    get:
+      tags:
+      - models
+      summary: Сведения о 3D-модели
+      operationId: getModel
+      responses:
+        '200':
+          description: Модель
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ModelNotFound'
+    put:
+      tags:
+      - models
+      summary: Изменить сведения о модели (администратор)
+      operationId: updateModel
+      security:
+      - adminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelUpdate'
+            example:
+              title: АК-103 (обновлённая)
+              author: SketchfabUser
+              license: CC-BY-4.0
+              sourceUrl: https://sketchfab.com/3d-models/ak-103-example
+      responses:
+        '200':
+          description: Модель изменена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ModelNotFound'
+    delete:
+      tags:
+      - models
+      summary: Удалить модель (администратор)
+      operationId: deleteModel
+      security:
+      - adminToken: []
+      responses:
+        '204':
+          description: Модель удалена
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ModelNotFound'
+  /models/{modelId}/file:
+    parameters:
+    - $ref: '#/components/parameters/ModelId'
+    get:
+      tags:
+      - models
+      summary: Скачать файл модели GLB
+      description: Поддерживает докачку (`Range`) и проверку версии (`If-None-Match`).
+      operationId: downloadModel
+      responses:
+        '200':
+          description: Файл модели
+          content:
+            model/gltf-binary:
+              schema:
+                type: string
+                format: binary
+        '304':
+          description: Файл не изменился
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ModelNotFound'
+    put:
+      tags:
+      - models
+      summary: Заменить файл модели (администратор)
+      operationId: replaceModelFile
+      security:
+      - adminToken: []
+      requestBody:
+        required: true
+        content:
+          model/gltf-binary:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Файл заменён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ModelNotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+  /admin/errors:
+    get:
+      tags:
+      - admin
+      summary: Журнал ошибок сервера (администратор)
+      description: Записи хранятся 30 дней, потом удаляются автоматически.
+      operationId: listErrors
+      security:
+      - adminToken: []
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date-time
+      - name: to
+        in: query
+        schema:
+          type: string
+          format: date-time
+      - name: code
+        in: query
+        schema:
+          $ref: '#/components/schemas/ErrorCode'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Size'
+      responses:
+        '200':
+          description: Записи журнала, новые сверху
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorLogPage'
+              example:
+                items:
+                - id: 5012
+                  requestId: req_9Qw3Er
+                  method: GET
+                  path: /api/v1/models/999
+                  status: 404
+                  code: MODEL_NOT_FOUND
+                  message: 3D-модель не найдена
+                  durationMs: 214
+                  createdAt: '2026-11-11T10:00:00Z'
+                page: 0
+                size: 20
+                total: 1
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  securitySchemes:
+    deviceToken:
+      type: http
+      scheme: bearer
+      description: Токен устройства из POST /auth/device (роль device). Токен администратора тоже подходит.
+    adminToken:
+      type: http
+      scheme: bearer
+      description: Токен администратора из переменной окружения ADMIN_TOKEN (роль admin).
+  parameters:
+    Region:
+      name: region
+      in: path
+      required: true
+      description: Регион игрового сервера (коды из API EXBO)
+      schema:
+        $ref: '#/components/schemas/RegionId'
+      example: RU
+    ItemId:
+      name: itemId
+      in: path
+      required: true
+      description: Идентификатор предмета из базы EXBO
+      schema:
+        type: string
+        pattern: ^[a-z0-9]{3,10}$
+      example: y3nmw
+    ModelId:
+      name: modelId
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+      example: 12
+    Page:
+      name: page
+      in: query
+      description: Номер страницы, с 0
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      description: Размер страницы
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+  responses:
+    ValidationError:
+      description: Неверные входные данные
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: VALIDATION_ERROR
+            message: Ник должен быть от 3 до 16 символов и содержать только латиницу, цифры, «_» и «-»
+            status: 400
+            details:
+            - field: nickname
+              problem: pattern
+            requestId: req_1As2Df
+            timestamp: '2026-11-11T10:00:00Z'
+    Unauthorized:
+      description: Нет токена или он истёк
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: UNAUTHORIZED
+            message: Нужен действующий токен. Получите новый через /auth/device
+            status: 401
+            requestId: req_3Gh4Jk
+            timestamp: '2026-11-11T10:00:00Z'
+    Forbidden:
+      description: Токен не даёт права на это действие
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: FORBIDDEN
+            message: Это действие доступно только администратору
+            status: 403
+            requestId: req_5Lz6Xc
+            timestamp: '2026-11-11T10:00:00Z'
+    ItemNotFound:
+      description: Предмета нет в справочнике
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: ITEM_NOT_FOUND
+            message: Предмет не найден в справочнике
+            status: 404
+            requestId: req_7Vb8Nm
+            timestamp: '2026-11-11T10:00:00Z'
+    ModelNotFound:
+      description: Модели нет
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: MODEL_NOT_FOUND
+            message: 3D-модель не найдена
+            status: 404
+            requestId: req_9Qa1Ws
+            timestamp: '2026-11-11T10:00:00Z'
+    PayloadTooLarge:
+      description: Файл больше 20 МБ
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: PAYLOAD_TOO_LARGE
+            message: Файл модели должен быть не больше 20 МБ
+            status: 413
+            requestId: req_2Ed3Rf
+            timestamp: '2026-11-11T10:00:00Z'
+    RateLimited:
+      description: Слишком много запросов
+      headers:
+        Retry-After:
+          description: Через сколько секунд можно повторить
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: RATE_LIMITED
+            message: Слишком много запросов, повторите через 24 секунды
+            status: 429
+            retryAfterSeconds: 24
+            requestId: req_4Tg5Yh
+            timestamp: '2026-11-11T10:00:00Z'
+    UpstreamUnavailable:
+      description: Сервер не смог получить данные у EXBO (токен, список кланов или база предметов), а сохранённых данных нет
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: UPSTREAM_UNAVAILABLE
+            message: Сервис временно недоступен
+            status: 503
+            retryAfterSeconds: 60
+            requestId: req_8Ol9Pz
+            timestamp: '2026-11-11T10:00:00Z'
+  schemas:
+    ErrorCode:
+      type: string
+      description: 'Код ошибки. Приложение переводит его в свой тип AppError: VALIDATION_ERROR → неверный ввод; *_NOT_FOUND
+        → не найдено; RATE_LIMITED → «Слишком много запросов»; UNAUTHORIZED → приложение получает новый токен; UPSTREAM_UNAVAILABLE
+        и INTERNAL_ERROR → «Сервис временно недоступен».'
+      enum:
+      - VALIDATION_ERROR
+      - UNAUTHORIZED
+      - FORBIDDEN
+      - ITEM_NOT_FOUND
+      - MODEL_NOT_FOUND
+      - ROUTE_NOT_FOUND
+      - MODEL_ALREADY_EXISTS
+      - PAYLOAD_TOO_LARGE
+      - RATE_LIMITED
+      - INTERNAL_ERROR
+      - UPSTREAM_UNAVAILABLE
+    Error:
+      type: object
+      required:
+      - code
+      - message
+      - status
+      - requestId
+      - timestamp
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+          description: Понятный текст на русском, можно показать пользователю
+        status:
+          type: integer
+          description: HTTP-статус
+        details:
+          type: array
+          description: Какие поля запроса неверны (для VALIDATION_ERROR)
+          items:
+            type: object
+            required:
+            - field
+            - problem
+            properties:
+              field:
+                type: string
+              problem:
+                type: string
+        retryAfterSeconds:
+          type: integer
+          description: Для RATE_LIMITED и UPSTREAM_UNAVAILABLE – через сколько секунд повторить
+        requestId:
+          type: string
+          description: Идентификатор запроса, по нему запись ищется в журнале ошибок
+        timestamp:
+          type: string
+          format: date-time
+    Health:
+      type: object
+      required:
+      - status
+      - version
+      - time
+      properties:
+        status:
+          type: string
+          enum:
+          - UP
+          - DEGRADED
+        version:
+          type: string
+        upstream:
+          type: string
+          enum:
+          - UP
+          - DOWN
+          - UNKNOWN
+          description: Есть ли у сервера действующий токен EXBO и отвечает ли API EXBO
+        catalogVersion:
+          type: string
+        time:
+          type: string
+          format: date-time
+    DeviceRegistration:
+      type: object
+      required:
+      - installId
+      - appVersion
+      properties:
+        installId:
+          type: string
+          format: uuid
+          description: Случайный идентификатор установки, создаётся приложением
+        appVersion:
+          type: string
+          maxLength: 20
+        platform:
+          type: string
+          enum:
+          - android
+          default: android
+    DeviceToken:
+      type: object
+      required:
+      - token
+      - expiresAt
+      properties:
+        token:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+    RegionId:
+      type: string
+      enum:
+      - RU
+      - EU
+      - NA
+      - SEA
+    Meta:
+      type: object
+      description: Сведения о свежести списка кланов
+      required:
+      - fetchedAt
+      - fromCache
+      - maxAgeSeconds
+      properties:
+        fetchedAt:
+          type: string
+          format: date-time
+          description: Когда сервер последний раз загрузил список кланов региона у EXBO
+        fromCache:
+          type: boolean
+          description: 'Всегда true: поиск идёт по сохранённому на сервере списку'
+        maxAgeSeconds:
+          type: integer
+          description: Через сколько секунд список обновится (раз в час)
+    ClanShort:
+      type: object
+      required:
+      - id
+      - name
+      - tag
+      - level
+      - memberCount
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        tag:
+          type: string
+        level:
+          type: integer
+        memberCount:
+          type: integer
+        alliance:
+          type: string
+    ClanPage:
+      type: object
+      required:
+      - items
+      - page
+      - size
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClanShort'
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+    ClanPageResponse:
+      type: object
+      required:
+      - data
+      - meta
+      properties:
+        data:
+          $ref: '#/components/schemas/ClanPage'
+        meta:
+          $ref: '#/components/schemas/Meta'
+    CatalogVersion:
+      type: object
+      required:
+      - version
+      - itemCount
+      - sizeBytes
+      - updatedAt
+      properties:
+        version:
+          type: string
+        itemCount:
+          type: integer
+        sizeBytes:
+          type: integer
+          description: Размер справочника до сжатия
+        updatedAt:
+          type: string
+          format: date-time
+    ItemStat:
+      type: object
+      required:
+      - key
+      - name
+      - value
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        value:
+          type: number
+        unit:
+          type: string
+    CatalogItem:
+      type: object
+      required:
+      - id
+      - name
+      - category
+      - iconUrl
+      - hasModel
+      - stats
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+          description: Категория из базы EXBO, например weapon/assault_rifle, artefact/electrophysical
+        rank:
+          type: string
+          enum:
+          - NEWBIE
+          - STALKER
+          - VETERAN
+          - MASTER
+          - LEGEND
+        iconUrl:
+          type: string
+        slots:
+          type: integer
+          nullable: true
+          description: Число мест для контейнера (артефакты) и оружия (модули)
+        hasModel:
+          type: boolean
+        stats:
+          type: array
+          items:
+            $ref: '#/components/schemas/ItemStat'
+    Catalog:
+      type: object
+      required:
+      - version
+      - items
+      properties:
+        version:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogItem'
+    Model:
+      type: object
+      required:
+      - id
+      - itemId
+      - title
+      - fileUrl
+      - sizeBytes
+      - sha256
+      - license
+      - updatedAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        itemId:
+          type: string
+        title:
+          type: string
+        fileUrl:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+        sha256:
+          type: string
+        author:
+          type: string
+        license:
+          type: string
+          description: Только бесплатные лицензии (CC0, CC-BY-4.0 и т. п.)
+        sourceUrl:
+          type: string
+          format: uri
+        updatedAt:
+          type: string
+          format: date-time
+    ModelUpload:
+      type: object
+      required:
+      - itemId
+      - title
+      - license
+      - file
+      properties:
+        itemId:
+          type: string
+          pattern: ^[a-z0-9]{3,10}$
+        title:
+          type: string
+          maxLength: 80
+        author:
+          type: string
+          maxLength: 80
+        license:
+          type: string
+          maxLength: 40
+        sourceUrl:
+          type: string
+          format: uri
+        file:
+          type: string
+          format: binary
+          description: Файл GLB, не больше 20 МБ
+    ModelUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          maxLength: 80
+        author:
+          type: string
+          maxLength: 80
+        license:
+          type: string
+          maxLength: 40
+        sourceUrl:
+          type: string
+          format: uri
+    ModelPage:
+      type: object
+      required:
+      - items
+      - page
+      - size
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Model'
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+    ErrorLogEntry:
+      type: object
+      required:
+      - id
+      - requestId
+      - method
+      - path
+      - status
+      - code
+      - createdAt
+      properties:
+        id:
+          type: integer
+          format: int64
+        requestId:
+          type: string
+        method:
+          type: string
+        path:
+          type: string
+        status:
+          type: integer
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+        durationMs:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+    ErrorLogPage:
+      type: object
+      required:
+      - items
+      - page
+      - size
+      - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ErrorLogEntry'
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+    ExboToken:
+      type: object
+      required:
+      - accessToken
+      - tokenType
+      - expiresAt
+      - apiUrl
+      - demo
+      properties:
+        accessToken:
+          type: string
+          description: 'Токен приложения EXBO для заголовка Authorization: Bearer'
+        tokenType:
+          type: string
+          enum:
+          - Bearer
+        expiresAt:
+          type: string
+          format: date-time
+          description: Когда токен перестанет действовать
+        apiUrl:
+          type: string
+          format: uri
+          description: Адрес API EXBO (рабочий или демо). Меняется на сервере без обновления приложения
+        demo:
+          type: boolean
+          description: true – выдан публичный токен демо-версии API (dapi.stalzone.com), пока заявка на рабочий доступ не
+            одобрена
