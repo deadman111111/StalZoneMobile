@@ -1,0 +1,19 @@
+meta {
+  name: update model
+  type: http
+  seq: 1
+}
+
+put {
+  url: {{baseUrl}}/api/v1/models/{modelId}
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {"name": "Updated name"}
+}

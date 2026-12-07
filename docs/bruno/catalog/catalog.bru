@@ -1,0 +1,15 @@
+meta {
+  name: catalog
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/catalog?limit=50
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{deviceToken}}
+}
