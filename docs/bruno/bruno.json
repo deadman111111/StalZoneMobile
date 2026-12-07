@@ -1,0 +1,29 @@
+{
+  "version": "1",
+  "name": "StalZone API",
+  "type": "collection",
+  "vars": [
+    {
+      "name": "baseUrl",
+      "value": "https://9e7eb9e21be88d.app.lhr.life",
+      "enabled": true,
+      "secret": false
+    },
+    {
+      "name": "deviceToken",
+      "value": "",
+      "enabled": true,
+      "secret": true
+    },
+    {
+      "name": "adminToken",
+      "value": "",
+      "enabled": true,
+      "secret": true
+    }
+  ],
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}

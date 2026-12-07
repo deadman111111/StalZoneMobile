@@ -1,0 +1,15 @@
+meta {
+  name: download model file
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/models/{modelId}/file
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{deviceToken}}
+}

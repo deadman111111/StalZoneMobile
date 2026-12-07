@@ -1,0 +1,16 @@
+meta {
+  name: upload model file
+  type: http
+  seq: 1
+}
+
+put {
+  url: {{baseUrl}}/api/v1/models/{modelId}/file
+  body: file
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{adminToken}}
+  Content-Type: model/gltf-binary
+}

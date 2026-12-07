@@ -1,0 +1,15 @@
+meta {
+  name: model info
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/models/{modelId}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{deviceToken}}
+}

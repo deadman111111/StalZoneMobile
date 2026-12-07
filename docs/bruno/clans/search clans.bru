@@ -1,0 +1,15 @@
+meta {
+  name: search clans
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/regions/ru/clans?query=альфа&limit=20
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{deviceToken}}
+}
