@@ -67,7 +67,7 @@ StalZone выходит только на ПК, и вне компьютера �
 ## Архитектура и стек
 
 - **Приложение:** Kotlin, Jetpack Compose, Material 3, Clean Architecture (domain / data / presentation), MVVM с UiState, Hilt, Coroutines/Flow, Retrofit + kotlinx.serialization, Room, DataStore, SceneView, Kover.
-- **Сервер-посредник:** хранит ключи официального API (в APK их нет), кеширует ответы и ищет кланы по названию. Реализован на Kotlin, Ktor 3, PostgreSQL 16, Exposed, Flyway, Docker Compose (папка `server/`).
+- **Сервер-посредник:** хранит ключи официального API (в APK их нет), кеширует ответы и ищет кланы по названию. Реализован на Kotlin, Ktor 3, PostgreSQL 16, Exposed, Flyway, Docker Compose (папка `docs/server/`).
 - **Источники данных:** официальный API StalZone (EXBO), [открытая база предметов EXBO](https://github.com/EXBO-Studio/stalcraft-database).
 - **Аппаратная функция:** датчик вращения (гироскоп) для 3D-просмотра; доступ скрыт за интерфейсом `DeviceOrientationProvider`.
 
@@ -166,7 +166,7 @@ StalZone выходит только на ПК, и вне компьютера �
 - каталог 3D-моделей оружия: чтение для всех, создание, изменение и удаление для администратора;
 - журнал ошибок приложения.
 
-Спроектировано: модель данных (8 таблиц, ER-диаграмма ниже), спецификация API — [openapi.yaml](openapi.yaml) (15 эндпоинтов, версионирование `/api/v1`, пагинация, единый формат ошибок с `requestId`, 11 кодов ошибок) и схема авторизации (три типа токенов: устройства, EXBO, администратора; правила доступа аналогичны RLS).
+Спроектировано: модель данных (8 таблиц, ER-диаграмма ниже), спецификация API — [openapi.yaml](docs/openapi.yaml) (15 эндпоинтов, версионирование `/api/v1`, пагинация, единый формат ошибок с `requestId`, 11 кодов ошибок) и схема авторизации (три типа токенов: устройства, EXBO, администратора; правила доступа аналогичны RLS).
 
 ![ER-диаграмма базы данных сервера](docs/diagrams/Er_diagram.png)
 
@@ -174,24 +174,24 @@ StalZone выходит только на ПК, и вне компьютера �
 
 ## Серверная часть: реализация
 
-Сервер реализован в папке [server/](server/) на Kotlin, Ktor 3, PostgreSQL 16, Exposed, Flyway, Docker Compose. Работают все 15 эндпоинтов из спецификации: проверка здоровья, авторизация устройства, выдача токена EXBO, поиск кланов, справочник предметов и иконки, чтение и административное управление 3D-моделями, журнал ошибок. Ключевые решения:
+Сервер реализован в папке [docs/server/](docs/server/) на Kotlin, Ktor 3, PostgreSQL 16, Exposed, Flyway, Docker Compose. Работают все 15 эндпоинтов из спецификации: проверка здоровья, авторизация устройства, выдача токена EXBO, поиск кланов, справочник предметов и иконки, чтение и административное управление 3D-моделями, журнал ошибок. Ключевые решения:
 
 - **Три типа токенов**: устройства (SHA-256 хэш в базе, 30 дней), EXBO (шифруется AES-GCM, обновляется через OAuth), администратора (переменная окружения). Пользователь видит только свои токены и свои записи в журнале — аналогично RLS.
 - **Фоновые задачи**: список кланов обновляется раз в час (регионы RU, EU, NA, SEA), справочник предметов — раз в сутки из открытого репозитория EXBO.
 - **Надёжность**: единый формат ошибок с `requestId`, ограничение частоты запросов (60/мин на устройство, 300/мин на IP, 10 выдач токена EXBO в час), валидация входных данных, лимит 20 МБ на файл модели.
 - **Схема базы** создаётся автоматически миграцией Flyway.
 
-Запуск (нужен Docker Desktop, в корне репозитория должны лежать `openapi.yaml` и папка `server/`):
+Запуск из корня репозитория (нужен Docker Desktop):
 
 ```bash
-cd server
+cd docs/server
 cp .env.example .env      # заполните DB_PASSWORD, ADMIN_TOKEN, TOKEN_ENCRYPTION_KEY, EXBO_DEMO_TOKEN
 docker compose up -d --build
 ```
 
 Сервер: http://localhost:8080/api/v1/health, Swagger UI: http://localhost:8080/docs. Остановить: `docker compose down` (данные сохраняются в томах Docker).
 
-Подробности — в [server/README.md](server/README.md).
+Подробности — в [docs/server/README.md](docs/server/README.md).
 
 ## Серверная часть: доступ из интернета (практика 10)
 
@@ -209,7 +209,7 @@ docker compose up -d --build
 Как поднять сервер:
 
 ```powershell
-cd server
+cd docs/server
 docker compose up -d                 # 1. сервер должен работать локально
 ssh -R 80:127.0.0.1:8080 nokey@localhost.run   # 2. публичный туннель, в ответе будет новый URL
 curl https://<URL-из-окна-туннеля>/api/v1/health   # 3. проверка
@@ -221,6 +221,29 @@ curl https://<URL-из-окна-туннеля>/api/v1/health   # 3. прове�
 
 Коллекция [Bruno](https://www.usebruno.com) на все 15 операций API лежит в папке [docs/bruno/](docs/bruno/): проверка здоровья, авторизация устройства и выдача токена EXBO, поиск кланов, версия и справочник предметов, иконка предмета, список/создание/просмотр/изменение/удаление 3D-моделей, скачивание и загрузка файла модели, журнал ошибок. Откройте папку в Bruno и задайте переменные коллекции: `deviceToken` (получается запросом «auth device») и `adminToken` (значение `ADMIN_TOKEN` из `.env` сервера).
 
+## Серверная часть: тестирование (практика 11)
+
+В [отчёте по практике](docs/11-server-testing.docx) я описал тест-план и 22 тест-кейса с входными данными, шагами и ожидаемыми результатами. Автоматические проверки разделил на три группы.
+
+| Класс | Что проверяет | Тестов |
+|---|---|---:|
+| [AuthServiceTest](docs/server/src/test/kotlin/ru/stalzone/server/AuthServiceTest.kt) | Регистрацию устройства, выдачу и срок действия токена, хранение хеша, роли устройства и администратора | 9 |
+| [ValidatorsTest](docs/server/src/test/kotlin/ru/stalzone/server/ValidatorsTest.kt) | Коды регионов, идентификаторы предметов, номер и размер страницы | 6 |
+| [ApiRoutesTest](docs/server/src/test/kotlin/ru/stalzone/server/ApiRoutesTest.kt) | Состояние сервера, авторизацию, поиск кланов, каталог и иконки, доступ к моделям и журналу ошибок | 18 |
+
+Тесты маршрутов охватывают 9 из 15 операций API. Например, при запросе каталога без токена сервер возвращает `401`, а при повторном запросе с актуальным `ETag` в заголовке `If-None-Match` — `304`.
+
+### Запуск тестов
+
+Нужен JDK 21. Тестовые хранилища работают в памяти, а запросы к EXBO обрабатывает тестовый клиент. Для запуска достаточно перейти из корня репозитория в серверный модуль и выполнить Gradle Wrapper.
+
+**Windows PowerShell**
+
+```powershell
+cd docs/server
+.\gradlew.bat test --rerun-tasks
+```
+
 ## Документация
 
 | Документ | Практика |
@@ -231,10 +254,11 @@ curl https://<URL-из-окна-туннеля>/api/v1/health   # 3. прове�
 | [docs/04-architecture.docx](docs/04-architecture.docx) — слои, сущности, репозитории, use cases, SOLID | 4 |
 | [docs/05-design-system.docx](docs/05-design-system.docx) — палитра, контраст, шрифты, отступы, компоненты | 5 |
 | [docs/design/](docs/design/) — макеты экранов со всеми состояниями, планшет, альбомная ориентация, тёмная тема | 6 |
-| [docs/diagrams/07-navigation.png](docs/diagrams/07-navigation.png) — карта навигации; ссылка на прототип в разделе «Прототип и навигация» | 7 |
-| [docs/08-backend.docx](docs/08-backend.docx) — назначение сервера, модель данных (ER), спецификация API, коды ошибок, авторизация; [openapi.yaml](openapi.yaml), [docs/diagrams/08-er.png](docs/diagrams/08-er.png) | 8 |
-| [server/](server/) — реализация сервера (Ktor + PostgreSQL, Docker Compose), 15 эндпоинтов; [server/README.md](server/README.md) — запуск и переменные окружения | 9 |
+| [docs/diagrams/Navigation.png](docs/diagrams/Navigation.png) — карта навигации; ссылка на прототип в разделе «Прототип и навигация» | 7 |
+| [docs/08-backend.docx](docs/08-backend.docx) — назначение сервера, модель данных (ER), спецификация API, коды ошибок, авторизация; [openapi.yaml](docs/openapi.yaml), [docs/diagrams/Er_diagram.png](docs/diagrams/Er_diagram.png) | 8 |
+| [docs/server/](docs/server/) — реализация сервера (Ktor + PostgreSQL, Docker Compose), 15 эндпоинтов; [docs/server/README.md](docs/server/README.md) — запуск и переменные окружения | 9 |
 | Публичный доступ из интернета (localhost.run) и коллекция [docs/bruno/](docs/bruno/) — 15 операций API | 10 |
+| [docs/11-server-testing.docx](docs/11-server-testing.docx) — тест-план и 22 тест-кейса, [серверные тесты](docs/server/src/test/kotlin/ru/stalzone/server/) | 11 |
 
 ## Этапы
 
@@ -242,7 +266,7 @@ curl https://<URL-из-окна-туннеля>/api/v1/health   # 3. прове�
 |---|---|---|---|
 | 1. Идея и ТЗ | 1–3 | `v0.1-spec` | готово |
 | 2. Архитектура и дизайн | 4–7 | `v0.2-design` | готово |
-| 3. Серверная часть | 8–11 | `v0.3-backend` | в работе (10/11) |
+| 3. Серверная часть | 8–11 | `v0.3-backend` | 33 теста прошли локально |
 | 4. Разработка приложения | 12–24 | `v0.9-mvp` | — |
 | 5. Тестирование | 25–27 | `v1.0-rc` | — |
 | 6. Релиз и защита | 28–30 | `v1.0` | — |
