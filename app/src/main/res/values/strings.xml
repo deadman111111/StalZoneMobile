@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">StalZoneMobile</string>
+    <string name="theme_title">Тема</string>
+    <string name="theme_system">Как в телефоне</string>
+    <string name="theme_light">Светлая</string>
+    <string name="theme_dark">Тёмная</string>
+    <string name="dynamic_colors">Системные цвета (Material You)</string>
+    <string name="clear_search">Очистить поиск</string>
 </resources>

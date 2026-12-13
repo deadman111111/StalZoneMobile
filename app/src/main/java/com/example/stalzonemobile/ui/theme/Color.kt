@@ -1,11 +1,79 @@
 package com.example.stalzonemobile.ui.theme
 
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
+internal val LightColors =
+    lightColorScheme(
+        primary = Color(0xFF8A5100),
+        onPrimary = Color(0xFFFFFFFF),
+        primaryContainer = Color(0xFFFFDCBE),
+        onPrimaryContainer = Color(0xFF2C1600),
+        secondary = Color(0xFF5D6143),
+        onSecondary = Color(0xFFFFFFFF),
+        secondaryContainer = Color(0xFFE2E6C0),
+        onSecondaryContainer = Color(0xFF1A1D06),
+        error = Color(0xFFBA1A1A),
+        onError = Color(0xFFFFFFFF),
+        errorContainer = Color(0xFFFFDAD6),
+        onErrorContainer = Color(0xFF410002),
+        surface = Color(0xFFFCF9F2),
+        surfaceContainer = Color(0xFFF0ECE3),
+        surfaceContainerHigh = Color(0xFFE8E3D9),
+        onSurface = Color(0xFF1E1B16),
+        onSurfaceVariant = Color(0xFF4D4639),
+        outline = Color(0xFF7F7667),
+        outlineVariant = Color(0xFFD1C5B4),
+        inverseSurface = Color(0xFF33302A),
+        inverseOnSurface = Color(0xFFF7F0E7),
+        background = Color(0xFFFCF9F2),
+        onBackground = Color(0xFF1E1B16),
+        surfaceVariant = Color(0xFFE8E3D9),
+        surfaceContainerLow = Color(0xFFF0ECE3),
+        surfaceContainerHighest = Color(0xFFE8E3D9),
+        surfaceContainerLowest = Color(0xFFFCF9F2),
+        inversePrimary = Color(0xFFFFB870),
+        surfaceTint = Color(0xFF8A5100),
+        tertiary = Color(0xFF2E6B30),
+        tertiaryContainer = Color(0xFFC8EEC3),
+        onTertiary = Color(0xFFFCF9F2),
+        onTertiaryContainer = Color(0xFF1E1B16),
+    )
 
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+internal val DarkColors =
+    darkColorScheme(
+        primary = Color(0xFFFFB870),
+        onPrimary = Color(0xFF4A2800),
+        primaryContainer = Color(0xFF693C00),
+        onPrimaryContainer = Color(0xFFFFDCBE),
+        secondary = Color(0xFFC5CAA5),
+        onSecondary = Color(0xFF2F3318),
+        secondaryContainer = Color(0xFF45492D),
+        onSecondaryContainer = Color(0xFFE2E6C0),
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A),
+        onErrorContainer = Color(0xFFFFDAD6),
+        surface = Color(0xFF16130E),
+        surfaceContainer = Color(0xFF231F1A),
+        surfaceContainerHigh = Color(0xFF2E2A24),
+        onSurface = Color(0xFFE9E1D8),
+        onSurfaceVariant = Color(0xFFD1C5B4),
+        outline = Color(0xFF9A8F80),
+        outlineVariant = Color(0xFF4D4639),
+        inverseSurface = Color(0xFFE9E1D8),
+        inverseOnSurface = Color(0xFF33302A),
+        background = Color(0xFF16130E),
+        onBackground = Color(0xFFE9E1D8),
+        surfaceVariant = Color(0xFF2E2A24),
+        surfaceContainerLow = Color(0xFF231F1A),
+        surfaceContainerHighest = Color(0xFF2E2A24),
+        surfaceContainerLowest = Color(0xFF16130E),
+        inversePrimary = Color(0xFF8A5100),
+        surfaceTint = Color(0xFFFFB870),
+        tertiary = Color(0xFF94D68D),
+        tertiaryContainer = Color(0xFF13521A),
+        onTertiary = Color(0xFF16130E),
+        onTertiaryContainer = Color(0xFFE9E1D8),
+    )
