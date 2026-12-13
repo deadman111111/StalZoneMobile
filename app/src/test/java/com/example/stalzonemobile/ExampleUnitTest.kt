@@ -1,17 +1,13 @@
 package com.example.stalzonemobile
 
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
-import org.junit.Assert.*
-
-/**
- * Example local unit test, which will execute on the development machine (host).
- *
- * See [testing documentation](http://d.android.com/tools/testing).
- */
+/** Проверки пакета приложения. */
 class ExampleUnitTest {
+    /** Проверяет имя пакета класса приложения. */
     @Test
-    fun addition_isCorrect() {
-        assertEquals(4, 2 + 2)
+    fun applicationPackageIsStable() {
+        assertEquals("com.example.stalzonemobile", StalZoneApplication::class.java.packageName)
     }
 }

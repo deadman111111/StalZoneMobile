@@ -23,4 +23,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "StalZoneMobile"
-include(":app")
+include(":app", ":data", ":domain")

@@ -8,8 +8,16 @@
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
 .DS_Store
-/build
+build/
+.kotlin/
+.env
+.env.*
+*.jks
+*.keystore
+keystore.properties
 /captures
 .externalNativeBuild
 .cxx
 local.properties
+/AGENTS.md
+/teacher-tz.md

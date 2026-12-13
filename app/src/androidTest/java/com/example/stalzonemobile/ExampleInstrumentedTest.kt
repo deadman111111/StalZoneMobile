@@ -1,24 +1,25 @@
 package com.example.stalzonemobile
 
-import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
-
+import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-import org.junit.Assert.*
-
-/**
- * Instrumented test, which will execute on an Android device.
- *
- * See [testing documentation](http://d.android.com/tools/testing).
- */
+/** Проверки запуска приложения на устройстве. */
 @RunWith(AndroidJUnit4::class)
 class ExampleInstrumentedTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    /** Проверяет идентификатор и название на экране. */
     @Test
-    fun useAppContext() {
-        // Context of the app under test.
-        val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("com.example.stalzonemobile", appContext.packageName)
+    fun showsApplicationName() {
+        val activity = compose.activity
+        assertEquals("com.example.stalzonemobile", activity.packageName)
+        compose.onNodeWithText(activity.getString(R.string.app_name)).assertIsDisplayed()
     }
 }
